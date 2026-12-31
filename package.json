@@ -1,0 +1,76 @@
+{
+  "name": "ziva-godot-mcp",
+  "version": "1.0.0",
+  "description": "Ziva Godot MCP: connects Claude Code and Codex to Godot. Your agent runs the game, presses keys, takes screenshots and reads the errors. Free.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "gamedev",
+    "gdscript",
+    "godot",
+    "godot-mcp",
+    "godot-plugin",
+    "godot4",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "playtest",
+    "screenshot"
+  ],
+  "homepage": "https://ziva.sh/docs/ziva-mcp-server?utm_source=npm",
+  "bugs": "https://github.com/ziva-sh/godot-mcp/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ziva-sh/godot-mcp.git"
+  },
+  "bin": {
+    "ziva-godot-mcp": "launch.mjs"
+  },
+  "files": [
+    "launch.mjs"
+  ],
+  "os": [
+    "linux",
+    "win32",
+    "darwin"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test launch.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.16"
+  },
+  "mcpName": "io.github.ziva-sh/godot-mcp",
+  "plugin": {
+    "version": "v3.4.7",
+    "addonMB": 5.0,
+    "linux-x64": {
+      "addon": "36fe399e4c50b2ba75be0166ec99e54fdb2c01c4cb5e289ed3ee35c337bd6cd4",
+      "runtime": "c4952a8ebeb38b9182f3faa0a8b7c1ae51b46d8a743b1402ba08bb6c73269924",
+      "runtimeMB": 189
+    },
+    "macos-arm64": {
+      "addon": "4d2444814d67e66948d7300088b55f86b0581e27561588ee251ac4b680183133",
+      "runtime": "d3da05711d7bbfd47fc40afdcef6117ce51ed658e3c36520dc30a2fdfb51b115",
+      "runtimeMB": 161
+    },
+    "macos-x64": {
+      "addon": "4d2444814d67e66948d7300088b55f86b0581e27561588ee251ac4b680183133",
+      "runtime": "31ea6ffc3fedf1ecc797e6ae83fb5cac0cf0a17455d8e7ccc329662b60b281b1",
+      "runtimeMB": 177
+    },
+    "windows-x64": {
+      "addon": "5f12915acf4f494107710ed247f81c217aaacc7c6fd9193b02578ae5880c872d",
+      "runtime": "5e735f9a532d686396c3522254922e2f994eb2a5a3d34f8b3011da7cbd7836f0",
+      "runtimeMB": 203
+    }
+  }
+}
