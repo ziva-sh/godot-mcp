@@ -1,0 +1,17 @@
+name: Update the MCP registry
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSLO https://github.com/modelcontextprotocol/registry/releases/download/v1.8.69/mcp-publisher_linux_amd64.tar.gz
+          echo "f750aaa8036cc1073286149f22e1d45a11bbc06b6854b64486d812d24e4217be  mcp-publisher_linux_amd64.tar.gz" | sha256sum -c
+          tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
+      - run: jq --arg v "$(jq -r .version package.json)" '.version = $v | .packages[0].version = $v' .github/server.json > server.json
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
