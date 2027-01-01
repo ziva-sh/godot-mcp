@@ -1,0 +1,6 @@
+{
+  "name": "ziva",
+  "description": "Ziva Godot MCP for Claude Code and Codex",
+  "owner": { "name": "Ziva", "url": "https://ziva.sh" },
+  "plugins": [{ "name": "ziva-godot-mcp", "source": "./" }]
+}

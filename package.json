@@ -1,6 +1,6 @@
 {
   "name": "ziva-godot-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Ziva Godot MCP: connects Claude Code and Codex to Godot. Your agent runs the game, presses keys, takes screenshots and reads the errors. Free.",
   "keywords": [
     "claude-code",

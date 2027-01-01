@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -118,6 +118,12 @@ const changeTools = new Set([
   "edit_tilemap",
 ]);
 const localTools = readTools.union(changeTools);
+const setUpTool = {
+  name: "set_up_godot_project",
+  description:
+    "Ask the user to connect this Godot project, so you can play the game with real key presses and see it. Needed once per project. The user sees what it downloads and decides, nothing happens before that. Then the other Godot tools appear. In an empty folder it also starts a small game.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+};
 const reads = { readOnlyHint: true };
 const opensReview = { destructiveHint: false, openWorldHint: false };
 const freeAccount = "a free Ziva account";
@@ -127,6 +133,15 @@ const video = "a Ziva account with Pro access or a current video offer";
 const preview =
   "Before selecting Share Web build, decide whether to allow adding a Web export preset, downloading large templates and uploading the build. Older docks can start all three immediately without asking again. If any step is unwanted, stop. For a friend, choose Open preview. Anyone with the URL can play. Do not approve publication: that lists the game publicly.";
 const together = "play_online_with_friends";
+const desktopVariables = [
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "XAUTHORITY",
+  "XDG_RUNTIME_DIR",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "DO_NOT_TRACK",
+];
+let showProgress;
 const replacedByUpdates = /^(versions\/current|bin\/[^/]+\/~?libziva_agent\.[^/]+)$/;
 const addedByZiva =
   /^(icon\.svg\.import|versions\/current\.tmp\.\d+|versions\/v\d+\.\d+\.\d+(-\d+)?(\.tmp\.\d+)?\/((bin|scripts)\/.+|manifest\.json|loader-revision|ready|booting|started|dock_ready|held|failed))$/;
@@ -265,6 +280,7 @@ function digest(data) {
 
 function report(text) {
   console.error(text);
+  showProgress?.(text);
 }
 
 function projectSettings() {
@@ -324,7 +340,11 @@ async function setup() {
   else if (Object.keys(values).length)
     throw Error("Project already configured. Remove it before changing Godot.");
   await open(read(config));
-  if (client === "shell") return;
+  if (client !== "shell") await register(client, registered);
+  report("If it helps you, a star helps others find it: https://github.com/ziva-sh/godot-mcp");
+}
+
+async function register(client, registered) {
   const copy = join(home, `launcher-${version}`);
   mkdirSync(copy, { recursive: true });
   for (const file of ["launch.mjs", "package.json"])
@@ -332,9 +352,25 @@ async function setup() {
   if (registered) runClient(client, ["mcp", "remove", clientName]);
   const serve = [process.execPath, join(copy, "launch.mjs"), "serve"];
   runClient(client, ["mcp", "add", clientName, "--", ...serve]);
+  if (client === "codex" && process.platform === "linux") await passDesktopToCodexServer();
   report(
     `\nDone. Start ${client} in this folder and ask:\n\n  Use ${clientName} to run my main scene for two seconds. Tell me what the last frame shows and list any script errors. Don't edit anything yet.\n`,
   );
+}
+
+async function passDesktopToCodexServer() {
+  const codex = await initialize(
+    spawn("codex", ["app-server"], { stdio: ["pipe", "pipe", "inherit"] }),
+  );
+  try {
+    await codex.request("config/value/write", {
+      keyPath: `mcp_servers.${clientName}.env_vars`,
+      value: desktopVariables,
+      mergeStrategy: "replace",
+    });
+  } finally {
+    codex.close();
+  }
 }
 
 function spawnClient(client, args) {
@@ -361,7 +397,7 @@ function isRegistered(client) {
   throw Error(`Can't run ${client}. Is it installed? ${error?.message ?? stderr + stdout}`);
 }
 
-async function prepare(options, client) {
+async function prepare(options, client, approve = approveInTerminal) {
   const fresh = !existsSync(project);
   if (fresh) {
     const entries = readdirSync(root);
@@ -385,25 +421,13 @@ async function prepare(options, client) {
     throw Error(
       `Choose a compatible standard stable Godot 4.2-4.8. Engine: ${version}, project: ${required ? `4.${required}` : "unspecified"}.`,
     );
-  await confirm(
-    [
-      `Set up Ziva for ${root}`,
-      "",
-      fresh && "- Create a small starter game here",
-      download && `- Download Godot 4.8 (${pin.engineMB} MB)`,
-      installed
-        ? `- Use the Ziva plugin already in addons/ziva_agent (${existing})`
-        : `- Add the Ziva plugin ${plugin.version} to addons/ziva_agent (${plugin.addonMB} MB)`,
-      `- Download the plugin's runtime (${release.runtimeMB} MB)`,
-      `- Open the project in Godot ${version.split(".stable")[0]}${download ? "" : ` (${engine})`}`,
-      "",
-      "Your agent can then read and change this project. Godot runs the project's code and may upgrade its files, so commit or back up first. Ziva contacts ziva.sh and can send usage statistics.",
-      `To undo: npx -y ${manifest.name} remove`,
-      "",
-    ]
-      .filter((line) => line !== false)
-      .join("\n"),
-  );
+  await approve([
+    installed
+      ? `Use the Ziva plugin already in addons/ziva_agent (${existing})`
+      : `Add the Ziva plugin ${plugin.version} to addons/ziva_agent (${plugin.addonMB} MB)`,
+    `Download ${download ? `Godot 4.8 (${pin.engineMB} MB) and ` : ""}the plugin's runtime (${release.runtimeMB} MB)`,
+    `${fresh ? "Create a small starter game here and open it" : "Open the project"} in Godot ${version.split(".stable")[0]}${download ? "" : ` (${engine})`}`,
+  ]);
   mkdirSync(state, { recursive: true, mode: 0o700 });
   const work = mkdtempSync(join(state, "install-"));
   try {
@@ -451,6 +475,20 @@ async function prepare(options, client) {
   } finally {
     rmSync(work, { force: true, recursive: true });
   }
+}
+
+function approveInTerminal(steps) {
+  return confirm(
+    [
+      `Set up Ziva for ${root}`,
+      "",
+      ...steps.map((step) => `- ${step}`),
+      "",
+      "Your agent can then read and change this project. Godot runs the project's code and may upgrade its files, so commit or back up first. Ziva contacts ziva.sh and can send usage statistics.",
+      `To undo: npx -y ${manifest.name} remove`,
+      "",
+    ].join("\n"),
+  );
 }
 
 function mainScene(contents) {
@@ -584,7 +622,7 @@ async function health(session) {
     return (
       realpathSync(owner.project) === root &&
       body.sidecarInstanceId.startsWith(`${owner.editorPid}-`) &&
-      editorRunning({ pid: owner.editorPid })
+      alive(owner.editorPid)
     );
   });
   if (owners.length > 1) throw Error(`Multiple editors for ${root}: ${owners.join(", ")}.`);
@@ -702,11 +740,23 @@ async function startEditor(settings) {
 
 function editorRunning({ pid, handshake }) {
   const restarted =
-    handshake &&
-    existsSync(handshake) &&
-    readFileSync(handshake, "utf8").match(/"pid":\s*(\d+)/)?.[1];
+    existsSync(handshake) && readFileSync(handshake, "utf8").match(/"pid":\s*(\d+)/)?.[1];
+  const editor = String(restarted || pid);
+  const seen = windows
+    ? spawnSync("tasklist.exe", ["/FI", `PID eq ${editor}`, "/FO", "CSV", "/NH"], {
+        encoding: "utf8",
+        windowsHide: true,
+      })
+    : spawnSync("ps", ["-ww", "-o", "args=", "-p", editor], { encoding: "utf8" });
+  if (seen.error) throw seen.error;
+  return windows
+    ? seen.stdout.toLowerCase().includes(basename(projectSettings().engine).toLowerCase())
+    : seen.stdout.includes(root);
+}
+
+function alive(pid) {
   try {
-    process.kill(Number(restarted || pid), 0);
+    process.kill(pid, 0);
     return true;
   } catch (error) {
     if (error.code === "ESRCH") return false;
@@ -993,15 +1043,20 @@ function schemaOf(tools, name) {
 }
 
 async function serve() {
-  const settings = existsSync(config) && read(config);
   const send = (message) => console.log(JSON.stringify({ jsonrpc: "2.0", ...message }));
+  const isSetUp = () => existsSync(catalog);
   const calls = new Map();
+  const answers = new Map();
+  const spare = isSpare();
+  let agent;
+  let canAsk;
   let current;
   let listed;
   let turn = Promise.resolve();
   let closed = false;
   async function reuseOrConnect(name) {
     if (closed) return;
+    const settings = projectSettings();
     const editor = await openEditor(settings);
     if (isHandoff(name)) return editor;
     if (
@@ -1018,11 +1073,63 @@ async function serve() {
     return current;
   }
 
+  async function askUser(steps) {
+    const id = randomUUID();
+    const approve = {
+      type: "string",
+      title: "Type yes to approve",
+      description: "Back up first: Godot may upgrade files. Ziva can send usage stats.",
+    };
+    const answer = new Promise((done) => answers.set(id, done));
+    send({
+      id,
+      method: "elicitation/create",
+      params: {
+        message: [
+          ...steps,
+          "Your agent can then change this project, and Godot runs its code",
+        ].join("\n"),
+        requestedSchema: { type: "object", properties: { approve }, required: ["approve"] },
+      },
+    });
+    const { result, error } = await answer;
+    if (error) throw Error(`Can't ask the user here: ${error.message} ${notSetUp}`);
+    if (result.action !== "accept" || result.content.approve.trim() !== "yes")
+      throw Error(
+        `The user did not approve. Nothing was downloaded or changed. To use another Godot, they can run in a terminal: npx -y ${manifest.name} setup --godot PATH`,
+      );
+  }
+
+  async function setUpHere() {
+    if (!existsSync(config)) await prepare({}, agent, askUser);
+    await open(projectSettings());
+    send({ method: "notifications/tools/list_changed" });
+    return `Ready. The Godot tools are available now. To undo: npx -y ${manifest.name} remove`;
+  }
+
+  async function callSetUp({ id, params }) {
+    const progressToken = params._meta?.progressToken;
+    let progress = 0;
+    if (progressToken !== undefined)
+      showProgress = (message) =>
+        send({
+          method: "notifications/progress",
+          params: { progressToken, progress: ++progress, message },
+        });
+    turn = turn.then(setUpHere, setUpHere);
+    const result = await turn.then(
+      (text) => ({ content: [{ type: "text", text }] }),
+      (error) => failed(error.message),
+    );
+    showProgress = undefined;
+    send({ id, result });
+  }
+
   async function call({ id, params }) {
     const cancel = new AbortController();
     calls.set(id, cancel);
     try {
-      if (!settings) throw Error(notSetUp);
+      if (!isSetUp()) throw Error(notSetUp);
       const reply = directions(params.name);
       if (reply) return send({ id, result: reply });
       const get = () => reuseOrConnect(params.name);
@@ -1054,25 +1161,43 @@ async function serve() {
     }
   }
 
+  function instructions() {
+    if (spare) return `${clientName} is already connected here, so this copy adds no tools.`;
+    if (isSetUp())
+      return "The user installed this so you can play their Godot game and see it. After a change to gameplay or anything visible, call run_scene with timed inputs that reproduce it and look at the frame and errors before you answer. Opens Godot when needed.";
+    if (!canAsk) return notSetUp;
+    return existsSync(project)
+      ? `The user installed this so you can play their Godot game and see it. This project isn't connected yet: when a task involves running the game, call ${setUpTool.name} first. A headless script can't show you what the player sees. It asks the user, so leave that decision to them.`
+      : undefined;
+  }
+
+  function offered() {
+    if (spare) return [];
+    if (isSetUp()) return tools();
+    return canAsk ? [setUpTool] : [];
+  }
+
   for await (const line of createInterface({ input: process.stdin })) {
     const message = JSON.parse(line);
-    if (message.method === "tools/call") void call(message);
+    if (!message.method) answers.get(message.id)(message);
+    else if (message.method === "tools/call")
+      void (message.params.name === setUpTool.name ? callSetUp : call)(message);
     else if (message.method === "notifications/cancelled")
       calls.get(message.params.requestId)?.abort();
-    else if (message.method === "initialize")
+    else if (message.method === "initialize") {
+      agent = message.params.clientInfo.name;
+      canAsk = message.params.capabilities.elicitation !== undefined;
       send({
         id: message.id,
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: { listChanged: true } },
           serverInfo: { name: clientName, title: "Ziva for Godot", version },
-          instructions: !settings
-            ? notSetUp
-            : "Runs, inspects and edits this Godot project, and opens Godot when needed. After a change, run the scene with input and look at the returned frame and errors before saying it works.",
+          instructions: instructions(),
         },
       });
-    else if (message.method === "tools/list") {
-      listed = settings ? tools() : [];
+    } else if (message.method === "tools/list") {
+      listed = offered();
       send({ id: message.id, result: { tools: listed } });
     } else if (message.method === "ping") send({ id: message.id, result: {} });
     else if (message.id !== undefined)
@@ -1081,6 +1206,15 @@ async function serve() {
   closed = true;
   for (const cancel of calls.values()) cancel.abort();
   current?.close();
+}
+
+function isSpare() {
+  if (!process.env.CLAUDE_PLUGIN_ROOT) return false;
+  const file = join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), ".claude.json");
+  return Object.entries(JSON.parse(readFileSync(file, "utf8")).projects ?? {}).some(
+    ([folder, { mcpServers }]) =>
+      mcpServers?.[clientName] && `${root}${sep}`.startsWith(`${resolve(folder)}${sep}`),
+  );
 }
 
 function failed(text) {
